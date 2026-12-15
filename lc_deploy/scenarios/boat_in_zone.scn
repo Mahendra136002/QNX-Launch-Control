@@ -1,0 +1,8 @@
+# boat_in_zone.scn - a boat enters the maritime exclusion zone
+# Expect: RANGE NO-GO (vessel in exclusion zone) -> REDLINE -> HOLD if counting
+echo A vessel entered the exclusion zone
+set vessels 1
+wait 20
+echo Coast guard cleared the zone
+set vessels 0
+echo Range is GO again - type 'resume' on the ground console

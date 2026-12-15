@@ -1,0 +1,7 @@
+# lightning.scn - lightning strike 6 nmi from the pad, 5 minutes ago
+# Expect: WEATHER NO-GO (lightning within 10 nmi / 30 min).
+# If the count is running: REDLINE -> automatic HOLD.
+echo Lightning strike 6 nmi away
+set lightning_nmi 6
+set strike_min_ago 5
+echo Weather is NO-GO. To clear (storm moved away):  set lightning_nmi 99

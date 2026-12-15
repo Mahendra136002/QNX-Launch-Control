@@ -1,0 +1,9 @@
+# engine_slow_start.scn - engine 2 only reaches 60 % chamber pressure
+# Expect: ignition at T-3 s, engine check fails at T-0 -> PAD ABORT, engines safed,
+# the vehicle never leaves the pad.
+echo Engine 2 will be weak at ignition
+set engine_fault 2
+echo Now 'start' the count (or 'start -120' for a quick run) and watch T-0
+waitphase ABORT
+echo Pad abort happened. Clearing the fault.
+set engine_fault 0

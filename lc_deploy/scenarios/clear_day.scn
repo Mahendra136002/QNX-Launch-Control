@@ -1,0 +1,4 @@
+# clear_day.scn - restore every pad value to nominal (all checks GO)
+echo Restoring nominal pad conditions
+reset
+echo All monitors should now report GO

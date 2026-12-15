@@ -1,0 +1,10 @@
+# crewed_mission.scn - switch to a crewed mission profile
+# Crew monitor changes from N/A to GO. Then the hatch seal fails -> CREW NO-GO.
+echo Crewed mission profile
+set crewed 1
+wait 5
+echo Hatch seal lost
+set hatch_sealed 0
+wait 10
+echo Hatch re-sealed
+set hatch_sealed 1

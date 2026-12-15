@@ -1,0 +1,5 @@
+# cabin_leak.scn - slow cabin pressure leak on a crewed mission
+echo Crewed profile, cabin pressure dropping
+set crewed 1
+ramp cabin_kpa 96 10
+echo CREW NO-GO expected (cabin pressure out of range). Fix:  set cabin_kpa 101.3

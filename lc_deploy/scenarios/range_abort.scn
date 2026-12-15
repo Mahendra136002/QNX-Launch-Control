@@ -1,0 +1,10 @@
+# range_abort.scn - vehicle leaves the safety corridor during max-Q
+# Expect: range_mon sends ABORT pulse -> director shuts engines -> FLIGHT ABORT
+echo Waiting for max-Q (start a count first)
+waitphase MAX_Q
+wait 2
+echo Vehicle off course!
+set corridor 1
+waitphase ABORT
+echo Flight terminated. Clearing for the next run.
+set corridor 0

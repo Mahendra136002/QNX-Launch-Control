@@ -1,0 +1,9 @@
+# overheat_hold.scn - turbopump overheats during the count
+# Expect: temperature WARNING (600 C) -> CAUTION (700 C) -> REDLINE -> automatic HOLD
+# Then on the ground console 'resume' is refused (NO-GO: turbopump temperature).
+echo Waiting for the count to start (type 'start' on the ground console)
+waitphase TERMINAL_COUNT
+wait 3
+echo Turbopump overheating...
+ramp t_turbopump 750 5
+echo HOLD expected. To fix:  set t_turbopump 25   then 'resume' on the ground console
