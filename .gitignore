@@ -1,0 +1,7 @@
+# build output
+build/
+*.o
+*.d
+*.a
+# Momentics workspace metadata (each person has their own)
+.metadata/

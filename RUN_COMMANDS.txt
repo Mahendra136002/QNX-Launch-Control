@@ -1,0 +1,333 @@
+=====================================================================
+ QNX LAUNCH CONTROL - SETUP AND RUN COMMANDS
+ Automatic rocket launch sequence on QNX Neutrino (SDP 8.0)
+=====================================================================
+
+CONTENTS
+  1. What is in this zip
+  2. Set up the projects in Momentics
+  3. Build
+  4. Copy everything to the QNX target
+  5. Start the system
+  6. Ground console commands
+  7. A full launch (the main demo)
+  8. Fault scenarios
+  9. Resource manager commands (/dev/rocket)
+ 10. QNX tools to show the judges
+ 11. Stop and reset
+ 12. Troubleshooting
+ 13. Who works on what
+
+
+---------------------------------------------------------------------
+1. WHAT IS IN THIS ZIP
+---------------------------------------------------------------------
+17 Momentics projects. Each folder = one project with the SAME name.
+
+  lc_common            QNX Library (static)  shared code, liblc_common.a
+                         public/  headers   src/  library code
+
+  SERVERS (QNX Executable)                           priority
+  lc_health_mon        heartbeats + restart of dead processes   40
+  lc_sensor_sim        vehicle physics, owns flight clock        50
+  lc_telemetry_rm      resource manager /dev/rocket + CSV log    10
+  lc_wx_mon            Go/No-Go 1: weather                       30
+  lc_prop_mon          Go/No-Go 2: propulsion, fuel, thermal     50
+  lc_range_mon         Go/No-Go 3: range safety (abort power)    60
+  lc_gnd_mon           Go/No-Go 4: telemetry/tracking/ground     35
+  lc_window_mon        Go/No-Go 5: orbital mechanics / window    45
+  lc_crew_mon          Go/No-Go 6: crew systems                  55
+  lc_propulsion        engine controller                         50
+  lc_staging           stage / fairing / payload separation      48
+  lc_gnc               guidance (pitch program, orbit cutoff)    55
+  lc_flight_director   countdown, Go/No-Go poll, flight phases   45
+
+  CLIENTS (QNX Executable)
+  lc_ground_control    operator console
+  lc_fault_injector    injects faults, runs scenario files
+
+  lc_deploy            plain project (nothing to compile)
+    config/limits.cfg  ALL limits and settings
+    scenarios/*.scn    fault scenarios for the demo
+    scripts/*.sh       launch_all / stop_all / status / run_scenario
+
+Every code project has its own Makefile, already set up to include
+../lc_common/public and link ../lc_common/build/... -llc_common -lm.
+
+
+---------------------------------------------------------------------
+2. SET UP THE PROJECTS IN MOMENTICS
+---------------------------------------------------------------------
+Option A - fresh workspace (for a new team member):
+
+  For each of the 16 code projects, create a project with EXACTLY the
+  same name, all in one workspace:
+     File > New > QNX Project
+       lc_common              -> "QNX Library", choose Static
+       all other 15           -> "QNX Executable"
+     (C language, same target architecture for all, e.g. x86_64)
+  For lc_deploy:  File > New > Project > General > Project  (or Empty QNX Project)
+
+  Then copy the files from the zip INTO each project folder, replacing
+  what the wizard generated:
+     <project>/Makefile        replace the generated Makefile
+     <project>/src/*.c, *.h    delete the wizard's .c file, put ours
+     lc_common/public/*.h
+  In Momentics: right-click each project > Refresh (F5).
+
+Option B - someone already has a working workspace:
+  File > Export > General > Archive File, select all 17 projects.
+  The other person: File > Import > General > Existing Projects into
+  Workspace > Select archive file.
+
+In every executable project (recommended):
+  right-click > Properties > Project References > tick lc_common
+  (Momentics then always builds the library first.)
+
+Raspberry Pi 4 instead of a VM?  In ALL 16 Makefiles change
+     PLATFORM ?= x86_64        to        PLATFORM ?= aarch64le
+
+
+---------------------------------------------------------------------
+3. BUILD
+---------------------------------------------------------------------
+  1) right-click lc_common > Build Project
+       check: lc_common/build/x86_64-debug/liblc_common.a exists
+  2) Project > Build All   (or build each executable project)
+
+  Binaries appear in   <project>/build/x86_64-debug/<project name>
+
+  If a link error mentions lc_... functions: Clean + Build lc_common,
+  then Clean + Build the program again.
+
+
+---------------------------------------------------------------------
+4. COPY EVERYTHING TO THE QNX TARGET  (into /tmp)
+---------------------------------------------------------------------
+Copy to /tmp on the target:
+  - the 15 binaries  lc_*/build/x86_64-debug/lc_*
+  - lc_deploy/config/limits.cfg
+  - lc_deploy/scripts/*.sh
+  - lc_deploy/scenarios/*.scn
+
+How:
+  - Momentics: Window > Show View > Target File System Navigator,
+    open your target, drag the files into /tmp
+  - or a "QNX File Transfer" run configuration
+  - or scp if your target has ssh
+
+Then in a shell ON THE TARGET:
+     chmod +x /tmp/lc_* /tmp/*.sh
+
+NOTE: /tmp is usually in RAM on QNX images - copy again after a reboot.
+NOTE: the servers register names and /dev paths, so run them as ROOT
+      (log in as root, or type  su  first).
+
+
+---------------------------------------------------------------------
+5. START THE SYSTEM
+---------------------------------------------------------------------
+EASY WAY (one command, on the target, as root):
+
+     sh /tmp/launch_all.sh
+
+  It starts the 13 servers in the right order with the right
+  priorities and waits for each to register. Logs: /tmp/lc_*.log
+
+  Then, in a second shell:          /tmp/lc_ground_control
+  Optional, in a third shell:       /tmp/lc_fault_injector
+  To watch the director live:       tail -f /tmp/lc_flight_director.log
+
+MANUAL WAY (same thing by hand; start each line, in this order):
+
+     cd /tmp
+     on -p 40 ./lc_health_mon      limits.cfg &
+     on -p 50 ./lc_sensor_sim      limits.cfg &
+     on -p 10 ./lc_telemetry_rm    limits.cfg &
+     on -p 30 ./lc_wx_mon          limits.cfg &
+     on -p 50 ./lc_prop_mon        limits.cfg &
+     on -p 60 ./lc_range_mon       limits.cfg &
+     on -p 35 ./lc_gnd_mon         limits.cfg &
+     on -p 45 ./lc_window_mon      limits.cfg &
+     on -p 55 ./lc_crew_mon        limits.cfg &
+     on -p 50 ./lc_propulsion      limits.cfg &
+     on -p 48 ./lc_staging         limits.cfg &
+     on -p 55 ./lc_gnc             limits.cfg &
+     on -p 45 ./lc_flight_director limits.cfg &
+     ./lc_ground_control
+
+MOMENTICS WAY (good for debugging one process):
+  Run > Run Configurations > C/C++ QNX Application > New, per program:
+     Main tab:      Project + binary + Target
+     Arguments tab: /tmp/limits.cfg
+                    Priority and Scheduling: the priority from the table
+  Start them in the order of the manual list. You can also put them in a
+  Launch Group (same dialog) to start all with one click.
+
+Check it is all up:      sh /tmp/status.sh
+
+
+---------------------------------------------------------------------
+6. GROUND CONSOLE COMMANDS   (/tmp/lc_ground_control)
+---------------------------------------------------------------------
+  Flight director
+    start             start the count at T-15:00 (10x speed: 90 s to T-0)
+    start -120        start at T-02:00 (quick test)
+    hold              operator hold (after ignition = pad abort)
+    resume            resume; runs a fresh Go/No-Go poll first
+    scrub             end this attempt
+    abort             abort (pad: engines safed / flight: termination)
+    board             show the last Go/No-Go poll
+    poll              run a Go/No-Go poll now and show it
+  Monitors (direct, measures message-passing latency)
+    query prop        one STATUS_QUERY to lc_prop_mon + round trip time
+    bench prop        1000 queries: min / avg / max latency in microseconds
+                      (monitor names: wx prop range gnd window crew)
+  Vehicle
+    tel               live telemetry snapshot
+  help, quit
+
+
+---------------------------------------------------------------------
+7. A FULL LAUNCH (the main demo, about 3 minutes)
+---------------------------------------------------------------------
+  ground>  poll          all six GO (CREW = N/A: uncrewed satellite mission)
+  ground>  start
+
+  What happens (watch the console / director log):
+    T-15:00  count starts, initial poll
+    T-10:00  built-in hold, FINAL GO/NO-GO POLL, all GO -> count resumes
+    T-01:00  AUTO_SEQUENCE
+    T-00:03  IGNITION - chamber pressure builds on 3 engines
+    T-00:00  engines checked >= 90 % -> LIFTOFF
+    ~T+00:40 MAX_Q - throttle 70 %, later throttle back up
+    ~T+02:40 MECO -> STAGE_SEP -> STAGE2_IGNITION
+    ~T+03:15 FAIRING_SEP (above 110 km)
+    ~T+08:30 terminal guidance (throttle 40 %) -> SECO
+    then     ORBIT_INSERTION (about 175 x 290 km) -> PAYLOAD_DEPLOY
+             "MISSION SUCCESS"
+
+  During the flight:   ground> tel        or     cat /dev/rocket/telemetry
+  Afterwards:          the CSV log is /tmp/lc_flight_log.csv
+  Another launch:      ground> start      (vehicle is reset on the pad)
+
+
+---------------------------------------------------------------------
+8. FAULT SCENARIOS
+---------------------------------------------------------------------
+Run a scenario file in a separate shell:
+     sh /tmp/run_scenario.sh <name>
+or   /tmp/lc_fault_injector /tmp/<name>.scn
+
+  clear_day          everything back to nominal
+  overheat_hold      turbopump overheats during the count -> WARNING ->
+                     CAUTION -> REDLINE -> automatic HOLD; resume refused
+                     until fixed (set t_turbopump 25, then resume)
+  engine_slow_start  engine 2 stays at 60 % -> engine check fails at
+                     T-0 -> PAD ABORT, vehicle never leaves the pad
+  lightning          strike 6 nmi away -> WEATHER NO-GO (if counting:
+                     REDLINE -> HOLD); clear with  set lightning_nmi 99
+  boat_in_zone       vessel in exclusion zone -> RANGE NO-GO -> HOLD,
+                     cleared after 20 s -> resume
+  range_abort        vehicle leaves corridor at max-Q -> range safety
+                     ABORT pulse -> engines off -> FLIGHT ABORT
+  crewed_mission     crewed profile; hatch seal lost -> CREW NO-GO
+  cabin_leak         crewed; cabin pressure drops -> CREW NO-GO
+
+  Launch window closing (no file needed):
+     start, then  hold , wait about 95 seconds, then  resume
+     -> WINDOW NO-GO "T-0 outside launch window" -> scrub
+
+  Kill a process (QNX fault isolation - the best demo):
+     slay lc_wx_mon
+     -> health_mon: "wx_mon missed its heartbeat" (after ~0.3 s) and
+        restarts it -> "wx_mon is back". Everything else keeps running.
+     During the COUNT: the count HOLDs (WEATHER: process heartbeat
+        missing); after the restart type  resume  -> all GO, count goes on.
+     During the FLIGHT: try  slay lc_crew_mon  - the flight simply
+        continues while it is restarted.
+
+  Interactive injector commands:
+     list                          all fields and values
+     set <field> <value>           e.g.  set wind_kt 35
+     ramp <field> <target> <sec>   e.g.  ramp t_turbopump 750 5
+     reset                         nominal pad values
+     q
+
+
+---------------------------------------------------------------------
+9. RESOURCE MANAGER COMMANDS (/dev/rocket)   any shell on the target
+---------------------------------------------------------------------
+     cat /dev/rocket/telemetry      live vehicle state
+     cat /dev/rocket/board          last Go/No-Go poll
+     echo hold   > /dev/rocket/cmd
+     echo resume > /dev/rocket/cmd
+     echo scrub  > /dev/rocket/cmd
+     echo abort  > /dev/rocket/cmd
+  Live view during flight (refresh every second):
+     while true; do clear; cat /dev/rocket/telemetry; sleep 1; done
+
+
+---------------------------------------------------------------------
+10. QNX TOOLS TO SHOW THE JUDGES
+---------------------------------------------------------------------
+  pidin | grep lc_         every process, priority and state
+                           (RECEIVE = blocked waiting for work, 0 % CPU)
+  hogs -n -% 1             who uses CPU
+  ls /dev/name/local       registered server names
+  ground> bench prop       message-passing latency (write down the numbers)
+  Momentics System Profiler: record a launch (kernel event trace) and show
+     the messages, pulses and context switches between the processes.
+  Momentics System Information perspective: process priorities live.
+
+
+---------------------------------------------------------------------
+11. STOP AND RESET
+---------------------------------------------------------------------
+     sh /tmp/stop_all.sh           stops everything, removes shared memory
+
+  After changing lc_state.h (the shared memory layout) ALWAYS run
+     rm /dev/shmem/lc_state
+  before starting again (stop_all.sh does it).
+
+
+---------------------------------------------------------------------
+12. TROUBLESHOOTING
+---------------------------------------------------------------------
+  "name_attach failed ... already running?"
+       that program is already running:  slay lc_<name>
+  "cannot register /dev/rocket/..." or name_attach Permission denied
+       run as root
+  "shared state has the wrong size"
+       rm /dev/shmem/lc_state   (left over from an older build)
+  Poll shows "communication failure" for a monitor
+       that monitor is not running - start it (or check /tmp/lc_*.log)
+  Poll shows SKIP
+       poll.<name> = 0 in limits.cfg - set it to 1
+  "no vehicle data for 2 s - is lc_sensor_sim running?"
+       start lc_sensor_sim
+  health_mon cannot restart a process
+       binaries must be in health.bin_dir (default /tmp)
+  Link error "undefined reference to lc_..."
+       Clean + Build lc_common, then rebuild the program
+  "missing separator" in make
+       a Makefile line lost its TAB (the lines under a rule need a TAB)
+
+
+---------------------------------------------------------------------
+13. WHO WORKS ON WHAT  (4 people)
+---------------------------------------------------------------------
+  Person 1  lc_common, lc_flight_director
+  Person 2  lc_sensor_sim, lc_gnc, lc_propulsion, lc_staging
+  Person 3  the six monitors, lc_health_mon, lc_fault_injector, scenarios
+  Person 4  lc_telemetry_rm, lc_ground_control, scripts, docs, demo video
+
+  Rule for everyone: messages (MsgSend) only go DOWN the hierarchy,
+  anything going UP is a pulse.
+     Level 0  ground_control, fault_injector
+     Level 1  flight_director
+     Level 2  gnc
+     Level 3  monitors, propulsion, staging, sensor_sim
+     Level 4  health_mon, telemetry_rm
+  Upward (pulses only): REDLINE, CLEAR, TEMP_ALERT, ABORT, EVENT,
+  HEARTBEAT, PHASE, CLOCK, CMD.
